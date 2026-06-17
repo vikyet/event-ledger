@@ -2,6 +2,7 @@ package com.eventledger.gateway.controller;
 
 import com.eventledger.gateway.model.Event;
 import com.eventledger.gateway.repo.EventRepository;
+import com.eventledger.gateway.service.AccountClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -11,9 +12,11 @@ import java.util.Optional;
 @RequestMapping("/events")
 public class EventController {
     private final EventRepository repo;
+    private final AccountClient accountClient;
 
-    public EventController(EventRepository repo) {
+    public EventController(EventRepository repo, AccountClient accountClient) {
         this.repo = repo;
+        this.accountClient = accountClient;
     }
 
     @PostMapping
@@ -39,7 +42,7 @@ public class EventController {
     }
 
     @GetMapping
-    public ResponseEntity<?> listEvents(@RequestParam String account) {
+    public ResponseEntity<?> listEvents(@RequestParam(name="account") String account) {
         return ResponseEntity.ok(repo.findByAccountIdOrderByEventTimestampAsc(account));
     }
 

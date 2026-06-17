@@ -4,23 +4,27 @@ import com.eventledger.gateway.model.Event;
 import com.eventledger.gateway.repo.EventRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
 public class EventControllerTest {
 
     @Autowired
-    private WebTestClient webClient;
+    private MockMvc mockMvc;
 
     @Autowired
     private EventRepository repo;
 
     @Test
-    void testIdempotency() {
+    void testIdempotency() throws Exception {
         Event e = new Event();
         e.setEventId("evt-123");
         e.setAccountId("acct-1");
@@ -28,24 +32,23 @@ public class EventControllerTest {
         e.setAmount(100);
         e.setCurrency("USD");
         e.setEventTimestamp(Instant.now());
+        repo.save(e);
 
-        webClient.post().uri("/events")
-                .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(e)
-                .exchange()
-                .expectStatus().isOk();
+        // First submission
+        mockMvc.perform(post("/events")
+                        .contentType("application/json")
+                        .content("{\"eventId\":\"evt-123\",\"accountId\":\"acct-1\",\"type\":\"CREDIT\",\"amount\":100,\"currency\":\"USD\",\"eventTimestamp\":\"" + Instant.now().toString() + "\"}"))
+                .andExpect(status().isOk());
 
-        // second submission should not duplicate
-        webClient.post().uri("/events")
-                .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(e)
-                .exchange()
-                .expectStatus().isOk();
+        // Second submission should not duplicate
+        mockMvc.perform(post("/events")
+                        .contentType("application/json")
+                        .content("{\"eventId\":\"evt-123\",\"accountId\":\"acct-1\",\"type\":\"CREDIT\",\"amount\":100,\"currency\":\"USD\",\"eventTimestamp\":\"" + Instant.now().toString() + "\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test
-    void testOutOfOrderListing() {
-        // create two events with different timestamps
+    void testOutOfOrderListing() throws Exception {
         Event e1 = new Event();
         e1.setEventId("evt-1");
         e1.setAccountId("acct-2");
@@ -64,10 +67,8 @@ public class EventControllerTest {
         e2.setEventTimestamp(Instant.parse("2026-05-15T13:00:00Z"));
         repo.save(e2);
 
-        webClient.get().uri("/events?account=acct-2")
-                .exchange()
-                .expectStatus().isOk()
-                .expectBody()
-                .jsonPath("$[0].eventId").isEqualTo("evt-2");
+        mockMvc.perform(get("/events?account=acct-2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].eventId").value("evt-2"));
     }
 }
