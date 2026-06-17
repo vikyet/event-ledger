@@ -20,11 +20,16 @@ public class EventController {
     public ResponseEntity<?> createEvent(@RequestBody Event event) {
         Optional<Event> existing = repo.findById(event.getEventId());
         if (existing.isPresent()) {
-            return ResponseEntity.ok(existing.get()); // idempotency
+            return ResponseEntity.ok(existing.get());
         }
         repo.save(event);
+        String result = accountClient.applyTransaction(event);
+        if ("Account Service unavailable".equals(result)) {
+            return ResponseEntity.status(503).body("Account Service unavailable");
+        }
         return ResponseEntity.ok(event);
     }
+
 
     @GetMapping("/{id}")
     public ResponseEntity<?> getEvent(@PathVariable String id) {
