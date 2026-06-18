@@ -14,6 +14,13 @@ public class Event {
     private String currency;
     private Instant eventTimestamp;
 
+    public Event(String s, String s1, String credit, int i, String usd, Instant now) {
+    }
+
+    public Event() {
+
+    }
+
     // getters and setters
 
     public String getEventId() {

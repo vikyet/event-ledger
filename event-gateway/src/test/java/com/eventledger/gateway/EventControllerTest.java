@@ -2,6 +2,7 @@ package com.eventledger.gateway;
 
 import com.eventledger.gateway.model.Event;
 import com.eventledger.gateway.repo.EventRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -71,4 +72,90 @@ public class EventControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].eventId").value("evt-2"));
     }
+
+    @Test
+    void testBalanceComputation() throws Exception {
+        Event credit = new Event("evt-bal-1", "acct-bal", "CREDIT", 200, "USD", Instant.now());
+        repo.save(credit);
+
+        Event debit = new Event("evt-bal-2", "acct-bal", "DEBIT", 50, "USD", Instant.now());
+        repo.save(debit);
+
+        // Balance should be 150
+        mockMvc.perform(get("http://localhost:8081/accounts/acct-bal/balance"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("150.0"));
+    }
+
+    @Test
+    void testValidationRejectsInvalidEvent() throws Exception {
+        String invalidEvent = """
+        {
+          "eventId": "evt-invalid",
+          "accountId": "acct-x",
+          "type": "CREDIT",
+          "amount": -10,
+          "currency": "USD",
+          "eventTimestamp": "2026-05-15T14:02:11Z"
+        }
+        """;
+
+        mockMvc.perform(post("/events")
+                        .contentType("application/json")
+                        .content(invalidEvent))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void testCircuitBreakerWhenAccountServiceFails() throws Exception {
+        Event e = new Event("evt-resiliency", "acct-resiliency", "CREDIT", 100, "USD", Instant.now());
+
+        mockMvc.perform(post("/events")
+                        .contentType("application/json")
+                        .content(new ObjectMapper().writeValueAsString(e)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().string("Account Service unavailable"));
+    }
+
+    @Test
+    void testTracePropagation() throws Exception {
+        Event e = new Event("evt-trace", "acct-trace", "CREDIT", 75, "USD", Instant.now());
+
+        mockMvc.perform(post("/events")
+                        .contentType("application/json")
+                        .content(new ObjectMapper().writeValueAsString(e)))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("X-Trace-Id"));
+    }
+
+    @Test
+    void testFullIntegrationFlow() throws Exception {
+        String eventJson = """
+        {
+          "eventId": "evt-int-1",
+          "accountId": "acct-int",
+          "type": "CREDIT",
+          "amount": 120,
+          "currency": "USD",
+          "eventTimestamp": "2026-05-15T14:02:11Z"
+        }
+        """;
+
+        // Submit event
+        mockMvc.perform(post("/events")
+                        .contentType("application/json")
+                        .content(eventJson))
+                .andExpect(status().isOk());
+
+        // Verify event listing
+        mockMvc.perform(get("/events?account=acct-int"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].eventId").value("evt-int-1"));
+
+        // Verify balance from Account Service
+        mockMvc.perform(get("http://localhost:8081/accounts/acct-int/balance"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("120.0"));
+    }
+
 }
